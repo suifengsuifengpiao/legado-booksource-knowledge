@@ -996,6 +996,22 @@ def check_source(src, idx, errors, warns, notes):
         #    合法写法 = URL + 英文逗号 + 行内选项JSON, options 里不会出现 url 键, 故零误报。
         _js_body = su[su.find("<js>"):su.rfind("</js>")] if "</js>" in su else su[su.find("<js>"):]
         _js_ns = re.sub(r"\s+", "", _js_body)
+        # 🚨 URL 字段顶层 return(39书屋真机实证 + dex 同款 Rhino 两版本实测, 2026-12-04):
+        #    searchUrl 的 <js> 由 AnalyzeUrl.evalJS 剥离 <js> 前缀后**整段表达式 eval**(不在函数体内),
+        #    顶层 return 直接 EvaluatorException: invalid return → 搜索整站失效。这与解析规则字段
+        #    (下方第9项, 只 WARN)是两种执行上下文, 不可混为一谈: URL 字段顶层 return 是确定性
+        #    整站失败, 故升级为 ERROR。判据复用"非 IIFE/function 上下文"逻辑, 避免把
+        #    (function(){return ...})() 合法形态误报。
+        #    取证: Rhino evaluateString('var u=...; return u+","+...') → invalid return; IIFE → 正常返回。
+        _js_ret_s = re.sub(r"'[^'\n]*'|\"[^\"\n]*\"", "''", _js_body)
+        _js_ret_s = re.sub(r"//[^\n]*|/\*.*?\*/", "", _js_ret_s, flags=re.S)
+        if (not re.search(r"\bfunction\b|\b=>\s*[\(\{]|\(function\b", _js_ret_s)
+                and re.search(r"\breturn\b", _js_ret_s)):
+            errors.append(
+                "[%s] searchUrl 的 <js> 含**顶层 return**: 3.25 真机 AnalyzeUrl.evalJS 把 URL 字段的 "
+                "<js> 当表达式整段 eval(不在函数体内), 顶层 return 直接 invalid return → 搜索整站失效"
+                "(39书屋实证 + dex 同款 Rhino 实测)。必须包进 IIFE: "
+                "(function(){...return 'URL,'+JSON.stringify(opts);})()" % label)
         if (re.search(r"JSON\.stringify\(\{['\"]?url['\"]?\s*[:=]", _js_ns)
                 or re.search(r"return\{['\"]?url['\"]?\s*[:=]", _js_ns)):
             errors.append(

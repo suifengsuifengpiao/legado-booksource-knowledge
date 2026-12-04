@@ -67,11 +67,12 @@
 
 ## 六、searchUrl `<js>` 返回值契约（39 书屋 wap.39shuwu.com 真机实证）
 
-- **执行链**：`AnalyzeUrl.initUrl` 剥离 `searchUrl` 的 `<js>` 前缀后整段 eval，**返回值整体作为新 URL 字符串**，再按「URL + 英文逗号 + `,{JSON}`」规则拆出 `UrlOption`。
-- 🚨 **返回值必须是「URL`,`{行内选项}`字符串**（如 `return u + ',' + JSON.stringify({charset:'UTF-8'})`）。
+- **执行链**：`AnalyzeUrl.initUrl` 剥离 `searchUrl` 的 `<js>` 前缀后**整段当表达式 eval（不在函数体内）**，**返回值整体作为新 URL 字符串**，再按「URL + 英文逗号 + `,{JSON}`」规则拆出 `UrlOption`。
+- 🚨🚨 **必须包进 IIFE `(function(){...})()`，不能写顶层 `return`**：表达式上下文里顶层 `return` 直接 `EvaluatorException: invalid return` → 搜索整站失效。dex 同款 Rhino 两版本实测：`(function(){return u+','+JSON.stringify(...);})()` 正常返回，顶层 `return u+','+...` 报 `invalid return`；39 书屋真机踩实。解析规则 `<js>` 顶层 return 同样非法（铁律 19）。
+- 🚨 **返回值必须是「URL`,`{行内选项}`字符串**（IIFE 内如 `return u + ',' + JSON.stringify({charset:'UTF-8'})`）。
   返回 `JSON.stringify({'url':u,...})` 整体对象 → 真机把返回值整体当 URL 字面量发请求，地址以 `{"url"` 开头 → **必然 404**（本地 lint 仅报"请求失败"，真机翻日志才现形）。
 - **POST body 里的关键词不要预编码**：App 发送请求体时会**再做一次 form 编码**，JS 里预先 `encodeURIComponent` = 双重编码 → 服务端查无此书，表现为 `code=0` 但 `search` 数组为空。
-- **配套检测**：`validate_booksource.py` 对这两类形态分别出 ERROR（整体对象）与 WARN（body 预编码），回归用例 `bad-searchurl-js-return-json-object` / `bad-searchurl-js-body-preencoded` / `good-searchurl-js-url-combo` 三对正反标本固化。
+- **配套检测**：`validate_booksource.py` 对这三类形态分别出 ERROR（顶层 return / 整体对象）与 WARN（body 预编码），回归用例 `bad-searchurl-js-topreturn` / `bad-searchurl-js-return-json-object` / `bad-searchurl-js-body-preencoded` / `good-searchurl-js-url-combo` 固化。
 
 ## 七、bookSourceType 合法值全集 0/1/2/3（dex 三证据链）
 

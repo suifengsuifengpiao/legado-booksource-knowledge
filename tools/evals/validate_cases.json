@@ -1036,6 +1036,38 @@
       }
     },
     {
+      "id": "bad-searchurl-js-topreturn",
+      "purpose": "searchUrl <js> 顶层 return(非IIFE) → 真机 AnalyzeUrl.evalJS 表达式上下文报 invalid return, 搜索整站失效(39书屋实证+Rhino实测) → 必须 ERROR(查不漏报)。注: 解析规则字段顶层 return 只 WARN(见 warn-parse-js-topreturn), URL 字段顶级 return 是确定性整站失败, 故升级为 ERROR",
+      "wrap": "array",
+      "source": {
+        "bookSourceName": "顶层return",
+        "bookSourceUrl": "https://example.com",
+        "bookSourceType": 0,
+        "header": "{\"User-Agent\": \"Mozilla/5.0\"}",
+        "ruleBookInfo": {
+          "name": "//h1/text()"
+        },
+        "ruleToc": {
+          "chapterList": "//ul/li",
+          "chapterName": "//a/text()",
+          "chapterUrl": "//a/@href"
+        },
+        "ruleContent": {
+          "content": "//div[@id='content']##广告"
+        },
+        "searchUrl": "<js>\nvar kw=String(key);\nreturn 'https://example.com/api/search?q='+encodeURIComponent(kw)+','+JSON.stringify({\"charset\":\"UTF-8\"});\n</js>",
+        "ruleSearch": {
+          "bookList": "$.data.books[*]",
+          "name": "$.bookName",
+          "bookUrl": "$.bookUrl"
+        }
+      },
+      "expect_error_contains": [
+        "顶层 return"
+      ],
+      "expect_warn_count": 0
+    },
+    {
       "id": "bad-searchurl-js-return-json-object",
       "purpose": "<js> 返回整体 JSON 对象(JSON.stringify({'url':...})) → 真机整体当 URL 请求, 必然 404",
       "wrap": "array",
@@ -1055,7 +1087,7 @@
         "ruleContent": {
           "content": "//div[@id='content']##广告"
         },
-        "searchUrl": "<js>\nvar u='https://example.com/api/search?q='+key;\nreturn JSON.stringify({\"url\":u,\"charset\":\"UTF-8\"});\n</js>",
+        "searchUrl": "<js>\n(function(){\nvar u='https://example.com/api/search?q='+key;\nreturn JSON.stringify({\"url\":u,\"charset\":\"UTF-8\"});\n})()\n</js>",
         "ruleSearch": {
           "bookList": "$.data.books[*]",
           "name": "$.bookName",
@@ -1087,7 +1119,7 @@
         "ruleContent": {
           "content": "//div[@id='content']##广告"
         },
-        "searchUrl": "<js>\nvar kw=String(key);\nreturn 'https://example.com/api/search,'+JSON.stringify({\"method\":\"POST\",\"body\":\"q=\"+encodeURIComponent(kw)});\n</js>",
+        "searchUrl": "<js>\n(function(){\nvar kw=String(key);\nreturn 'https://example.com/api/search,'+JSON.stringify({\"method\":\"POST\",\"body\":\"q=\"+encodeURIComponent(kw)});\n})()\n</js>",
         "ruleSearch": {
           "bookList": "$.data.books[*]",
           "name": "$.bookName",
@@ -1101,7 +1133,7 @@
     },
     {
       "id": "good-searchurl-js-url-combo",
-      "purpose": "<js> 正确形态: return 'URL'+','+JSON.stringify(行内选项), URL query 可编码/body 不预编码",
+      "purpose": "<js> 正确形态: IIFE 内 return 'URL'+','+JSON.stringify(行内选项), URL query 可编码/body 不预编码。顶层 return 在 URL 字段会 invalid return, 必须 IIFE 包裹",
       "wrap": "array",
       "source": {
         "bookSourceName": "用例",
@@ -1119,7 +1151,7 @@
         "ruleContent": {
           "content": "//div[@id='content']##广告"
         },
-        "searchUrl": "<js>\nvar kw=String(key);\nreturn 'https://example.com/api/search?q='+encodeURIComponent(kw)+','+JSON.stringify({\"charset\":\"UTF-8\"});\n</js>",
+        "searchUrl": "<js>\n(function(){\nvar kw=String(key);\nreturn 'https://example.com/api/search?q='+encodeURIComponent(kw)+','+JSON.stringify({\"charset\":\"UTF-8\"});\n})()\n</js>",
         "ruleSearch": {
           "bookList": "$.data.books[*]",
           "name": "$.bookName",
@@ -1130,7 +1162,8 @@
       "expect_warn_count": 0,
       "forbid_contains": [
         "整体 JSON 对象",
-        "预编码"
+        "预编码",
+        "顶层 return"
       ]
     },
     {
@@ -2166,6 +2199,75 @@
         "[原文抽取]"
       ],
       "expect_attribution": "samples/a5_multi_item_mixed.json"
+    },
+    {
+      "id": "good-js-template-placeholder-no-false-positive",
+      "purpose": "合法 {{...}} 规则层模板占位在 <js> 内先展开再执行 JS, 非 JS 语法; 校验器必须先展开为字面量再 node --check, 不得把话本小说式写法假红成 SyntaxError(P0)",
+      "wrap": "array",
+      "expect_error_count": 0,
+      "expect_warn_count": 0,
+      "forbid_contains": [
+        "JS 语法错误",
+        "SyntaxError",
+        "Unexpected token"
+      ],
+      "source": {
+        "bookSourceName": "模板占位-合法放行",
+        "bookSourceUrl": "https://example.com",
+        "bookSourceType": 0,
+        "header": "{\"User-Agent\": \"Mozilla/5.0\", \"Referer\": \"https://example.com/\"}",
+        "searchUrl": "/search?q={{key}},{\"charset\":\"utf-8\"}",
+        "ruleSearch": {
+          "bookList": "//div[@class='book']",
+          "name": "//a/text()",
+          "bookUrl": "//a/@href"
+        },
+        "ruleBookInfo": {
+          "name": "//h1/text()"
+        },
+        "ruleToc": {
+          "chapterList": "//ul/li",
+          "chapterName": "//a/text()",
+          "chapterUrl": "//a/@href",
+          "updateTime": "<js>{{$.wordCount}}+\"字 \"+java.timeFormat({{$.publishTime}})</js>"
+        },
+        "ruleContent": {
+          "content": "//div[@id='content']##广告"
+        }
+      }
+    },
+    {
+      "id": "bad-js-template-with-real-syntax-error",
+      "purpose": "模板占位展开后仍有真语法错(缺右括号)时必须 ERROR —— 锁定 P0 修复没有以放松真语法检测为代价换假阳消除",
+      "wrap": "array",
+      "expect_error_count": 1,
+      "expect_error_contains": [
+        "JS 语法错误"
+      ],
+      "source": {
+        "bookSourceName": "模板占位-真语法错仍拦",
+        "bookSourceUrl": "https://example.com",
+        "bookSourceType": 0,
+        "header": "{\"User-Agent\": \"Mozilla/5.0\", \"Referer\": \"https://example.com/\"}",
+        "searchUrl": "/search?q={{key}},{\"charset\":\"utf-8\"}",
+        "ruleSearch": {
+          "bookList": "//div[@class='book']",
+          "name": "//a/text()",
+          "bookUrl": "//a/@href"
+        },
+        "ruleBookInfo": {
+          "name": "//h1/text()"
+        },
+        "ruleToc": {
+          "chapterList": "//ul/li",
+          "chapterName": "//a/text()",
+          "chapterUrl": "//a/@href",
+          "updateTime": "<js>var x=({{$.wordCount}}+\"字\"</js>"
+        },
+        "ruleContent": {
+          "content": "//div[@id='content']##广告"
+        }
+      }
     }
   ]
 }

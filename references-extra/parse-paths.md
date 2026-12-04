@@ -148,9 +148,11 @@
 示例（在搜索 URL 上注入 JS 生成签名/取验证 cookie——searchUrl 用 `<js>` 包裹）：
 
 ```json
-"searchUrl": "<js>\nvar kw = String(key);\nvar sign = java.md5Encode(kw + 'secret');\nreturn 'https://api.example.com/search?q=' + encodeURIComponent(kw) + '&sign=' + sign + ',' + JSON.stringify({charset:'UTF-8'});\n</js>",
+"searchUrl": "<js>\n(function(){\nvar kw = String(key);\nvar sign = java.md5Encode(kw + 'secret');\nreturn 'https://api.example.com/search?q=' + encodeURIComponent(kw) + '&sign=' + sign + ',' + JSON.stringify({charset:'UTF-8'});\n})()\n</js>",
 "ruleSearch": { "bookList": "$.data.books[*]", "name": "$.bookName", "author": "$.author", "bookUrl": "$.bookUrl" }
 ```
+
+> 🚨🚨 **必须包进 IIFE `(function(){...})()`，不能写顶层 `return`**：URL 字段的 `<js>` 由 `AnalyzeUrl.evalJS` 剥离 `<js>` 标签后当**表达式整段 eval**（不在函数体内），顶层 `return` 直接 `EvaluatorException: invalid return` → 搜索整站失效。39 书屋真机踩实 + dex 同款 Rhino 两版本实测（IIFE 正常返回、顶层 return 报 invalid return）。解析规则字段的 `<js>` 顶层 return 同样是 invalid return（铁律 19），两者都必须 IIFE。`validate_booksource.py` 对 URL 字段顶层 return 报 ERROR、对解析字段顶层 return 报 WARN。
 
 > 🚨 **`<js>` 的返回值必须是「URL`,`{行内选项}`（一个字符串：URL + 英文逗号 + JSON）**，绝不能返回 `JSON.stringify({'url':...})` 整体 JSON 对象——
 > 3.25 真机把返回值整体当 URL 字面量去请求，拼出的地址以 `{"url"...` 开头，必然 404（39 书屋实战踩实：本地 lint 只报"请求失败"，真机日志才现形）。
