@@ -23,6 +23,10 @@
   }
   verdict: pass=通过 / fail=未通过 / pending 或缺项=未验证。
   summary 填「App 实际返回摘要」（前几条书名/章节名/正文前50字），不是规则描述。
+  evidence(可选, v1.16.1 新增): 证据通道分级, 防把「自查全绿」写成「已验证」——
+    device=真机实测(App 内实际返回/截图) / cross=交叉验证(两道本地脚本互证) /
+    self=自查(单道本地脚本)。缺省按 device 处理以兼容旧输入, 但**强烈建议逐项显式填写**。
+    视觉/文本复核等人工二次确认属于 cross 或 device, 需在 note 里写明复核人/方式。
 
 用法:
     python3 make_debug_report.py <input.json> [-o 报告.md]
@@ -41,6 +45,13 @@ ITEMS = [
     ("content", "调试正文页", "-- + 正文页 URL"),
 ]
 VERDICT_CN = {"pass": "通过", "fail": "未通过", "pending": "未验证"}
+# 证据通道分级: 交付结论必须真机实测, 自查/交叉验证不得冒充通过(v1.16.1)
+EVIDENCE_CN = {
+    "device": "真机实测",
+    "cross": "交叉验证",
+    "self": "自查",
+}
+EVIDENCE_RANK = {"device": 3, "cross": 2, "self": 1}
 SHOT_DEFAULT = {
     "search": "调试-01-搜索.png", "explore": "调试-02-发现.png",
     "detail": "调试-03-详情.png", "toc": "调试-04-目录.png", "content": "调试-05-正文.png",
@@ -62,24 +73,41 @@ def build(data):
     lines.append("")
     lines.append("## 五项调试")
     lines.append("")
-    lines.append("| 调试项 | 输入约定 | 实际输入 | App 返回摘要 | 结论 | 截图 |")
-    lines.append("|---|---|---|---|---|---|")
+    lines.append("| 调试项 | 输入约定 | 实际输入 | App 返回摘要 | 结论 | 证据通道 | 截图 |")
+    lines.append("|---|---|---|---|---|---|---|")
     problems = []
+    weak_pass = []   # verdict=pass 但证据通道非真机 —— 不算交付通过,必须显式列出
     for key, name, convention in ITEMS:
         it = items.get(key)
         if not isinstance(it, dict) or not it.get("summary"):
-            verdict, summary, inp, shot = "pending", "（未提供实际返回，判未验证）", "（未填写）", ""
+            verdict, summary, inp, shot, ev = "pending", "（未提供实际返回，判未验证）", "（未填写）", "", ""
         else:
             verdict = it.get("verdict", "pending")
             summary = it.get("summary", "")
             inp = it.get("input", "（未填写）")
             shot = it.get("shot", "")
+            ev = it.get("evidence", "device")  # 缺省 device 兼容旧输入
         vcn = VERDICT_CN.get(verdict, "未验证")
-        lines.append("| %s | %s | %s | %s | %s | %s |" %
-                     (name, convention, inp, summary, vcn, shot or "（无）"))
+        ecn = EVIDENCE_CN.get(ev, "真机实测(缺省)")
+        lines.append("| %s | %s | %s | %s | %s | %s | %s |" %
+                     (name, convention, inp, summary, vcn, ecn, shot or "（无）"))
         if verdict != "pass":
             reason = (it.get("reason") if isinstance(it, dict) else "") or ""
             problems.append("- **%s**：%s%s" % (name, vcn, ("—— " + reason) if reason else ""))
+        elif EVIDENCE_RANK.get(ev, 3) < EVIDENCE_RANK["device"]:
+            weak_pass.append("- **%s**：结论写\"通过\"，但证据通道仅为%s——**不算真机通过**，交付时不得标为已验证" %
+                             (name, ecn))
+    lines.append("")
+    # 证据分级小结: 明确「自查/交叉验证 ≠ 真机通过」,这是「只有自查没有独立复查」质疑的护栏
+    lines.append("## 证据分级小结")
+    lines.append("")
+    lines.append("> 证据通道：**真机实测 > 交叉验证 > 自查**。交付结论必须以真机实测为准；"
+                 "仅本地脚本自查/交叉验证通过的项，不能冒充「App 内已验证」。")
+    lines.append("")
+    if weak_pass:
+        lines.extend(weak_pass)
+    else:
+        lines.append("- 所有标\"通过\"的项均注明为真机实测（或已逐项显式填写证据通道）。")
     lines.append("")
     # 截图清单
     lines.append("## 截图文件清单")
@@ -116,10 +144,22 @@ def self_test():
         "toc": {"input": "x", "summary": "只出第一页", "verdict": "fail", "reason": "分页漏了"}}}
     btext, bp = build(bad)
     ok2 = (len(bp) == 4) and any("未验证" in p for p in bp) and any("未通过" in p for p in bp)
+    # 反例(v1.16.1): 五项都写 pass, 但正文证据通道只有 self(自查) → 必须被标「不算真机通过」
+    weak = {"source_name": "T", "items": {
+        k: {"input": "x", "summary": "正常", "verdict": "pass", "evidence": "self"} for k, _, _ in ITEMS}}
+    wtext, _ = build(weak)
+    ok3 = ("不算真机通过" in wtext) and ("自查" in wtext)
+    # 正例: 五项 pass 且全部 device → 不得出现 weak_pass 警示
+    strong = {"source_name": "T", "items": {
+        k: {"input": "x", "summary": "正常", "verdict": "pass", "evidence": "device"} for k, _, _ in ITEMS}}
+    stext, _ = build(strong)
+    ok4 = ("不算真机通过" not in stext) and ("均注明为真机实测" in stext)
     print("[%s] 正例: 五项通过 → 无未通过项" % ("PASS" if ok1 else "FAIL"))
     print("[%s] 反例: 缺项+失败 → 强制列出(不静默省略)" % ("PASS" if ok2 else "FAIL"))
-    print("make_debug_report 自检: %d/2 通过" % (int(ok1) + int(ok2)))
-    return ok1 and ok2
+    print("[%s] 反例: pass 但仅自查 → 标不算真机通过" % ("PASS" if ok3 else "FAIL"))
+    print("[%s] 正例: pass 且真机 → 无自查警示" % ("PASS" if ok4 else "FAIL"))
+    print("make_debug_report 自检: %d/4 通过" % (int(ok1) + int(ok2) + int(ok3) + int(ok4)))
+    return ok1 and ok2 and ok3 and ok4
 
 
 def main():

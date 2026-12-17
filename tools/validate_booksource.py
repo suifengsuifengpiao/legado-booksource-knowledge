@@ -646,9 +646,11 @@ def check_rule_pitfalls(src, label, errors, warns, notes):
     #    sk.3qdus.com 的 ruleBookInfo.intro 用 <js> 写 'return ...' → 真机报 invalid return → 该字段解析失败/取空。
     #    App 解析规则不在函数体内执行 <js>, 顶层 return 非法。node --check 抓不到(脚本模式顶层 return 合法),
     #    故单独检测。只 WARN 不 ERROR: 部分钩子字段可能允许, 但解析字段实测不允许, 给提示换纯 XPath。
+    # content 必须在此列(独立审查 M1): 正文规则同样是解析字段, <js> 顶层 return 真机 invalid return →
+    # 正文取空。此前遗漏导致 intro 能报 WARN 而 content 静默放过 —— 与"裸JS正文"同属正文校验盲区。
     PARSE_JS_FIELDS = ("bookList", "name", "author", "bookUrl", "coverUrl", "intro", "kind",
                        "wordCount", "lastChapter", "status", "chapterList", "chapterName",
-                       "chapterUrl", "tocUrl", "nextTocUrl", "nextContentUrl")
+                       "chapterUrl", "tocUrl", "nextTocUrl", "nextContentUrl", "content")
     for grp in ("ruleSearch", "ruleExplore", "ruleBookInfo", "ruleToc", "ruleContent"):
         region = _parse_rule_region(src.get(grp))
         if not isinstance(region, dict):
@@ -822,6 +824,40 @@ def check_rule_pitfalls(src, label, errors, warns, notes):
     if isinstance(rc, dict):
         for k, v in rc.items():
             _scan_baseurl_join(v, "ruleContent.%s" % k)
+
+    # 14) ruleContent.content 写成「裸 JS 语句串」(无 <js> 标记、非 @js: 开头) → 真机确定性取空。
+    #     实证: 爱看书吧 v1 第3版与第5版, content 写成 `(function(){...})()` 裸 IIFE,
+    #     真机两版都抛 ContentEmptyException("内容为空"), 但本地 validate/js_layer_check/test_parse
+    #     三道全绿 —— content 的裸 JS 对三道校验器完全隐身, 是本类假阳性的根因。
+    #     机理: 3.25 解析规则里只有被 <js>...</js> 包裹或以 @js: 开头的串才走 evalJS;
+    #     裸 JS 串被当普通规则串(选择器/正则)求值 → 匹配不到任何正文 → 抛「内容为空」。
+    #     ⚠ 只加严「裸 JS」这一种有真机实证的形态: 带 <js> 标记的末段纯 JS 与链式
+    #     `<js>...</js>选择器` 是技能既有合法正例(good-list-js-with-js-subrules /
+    #     good-cf-source-no-noise), 无真机反证, 不扩大, 避免无实证下 ERROR 误伤。
+    def _looks_like_bare_js(st):
+        if not isinstance(st, str):
+            return False
+        t = st.strip()
+        if not t or "<js>" in t or "@js:" in t:
+            return False
+        # 以 JS 语句/表达式起始标志开头
+        head_pat = re.compile(r"^\(?\s*(?:function\b|async\s+function\b|var\s+\w|let\s+\w|const\s+\w|"
+                              r"if\s*\(|for\s*\(|try\s*\{|new\s+\w|\{\s*$)")
+        if head_pat.search(t):
+            return True
+        # 或以 })()/}; 这类 IIFE 收尾 + 含 JS 语句特征
+        js_body = re.search(r"\bfunction\s*\(|\bvar\s+\w+\s*=|\breturn\s+|\bnew\s+|\+\+|\.push\(", t)
+        return bool(js_body and re.search(r"\}\s*\)\s*\(\s*\)|;\s*$", t))
+
+    _rc_region = rc if isinstance(rc, dict) else _parse_rule_region(src.get("ruleContent"))
+    _cv = _rc_region.get("content") if isinstance(_rc_region, dict) else None
+    if _looks_like_bare_js(_cv):
+        errors.append(
+            "[%s] ruleContent.content 整串是裸 JS 语句(以 `%s...` 开头, 无 <js> 标记、非 @js: 开头): "
+            "3.25 只把 <js>...</js> 或 @js: 开头的串交给 evalJS, 裸 JS 会被当规则串求值 → "
+            "正文取空并抛 ContentEmptyException。真机两次实证(爱看书吧第3/5版), 而本地三道校验器"
+            "此前对此完全静默。改法: 用 `<js>(function(){...})()</js>` 包起来, 或改写为纯选择器"
+            "如 `div#content@html`。" % (label, _cv.strip()[:24].replace("\n", " ").replace("\r", " ")))
 
 
 # Legado 3.25 反编译版 AnalyzeUrl 的 UrlOption 字段（实证）。
@@ -1271,7 +1307,12 @@ def main():
         except Exception:
             pass
 
-    if isinstance(data, list):
+    if isinstance(data, list) and not data:
+        # L1(独立审查): 空数组保持 exit=0(QA2.6 约定: [] 是合法书源组), 但不得静默说"符合规范"——
+        # "空输入全绿"与技能"没喂样本就别声称验证过"的口径相悖, 显式 NOTE 点明无可校验项。
+        notes.append("[交付内容] 书源数组为空, 无可校验项: 本次校验未覆盖任何书源, "
+                     "不得据此声称『书源验证通过』")
+    elif isinstance(data, list):
         for i, s in enumerate(data):
             check_source(s, i, errors, warns, notes)
     else:
@@ -1286,8 +1327,11 @@ def main():
         print("[WARN ] %s" % w)
     for n in notes:
         print("[NOTE ] %s" % n)
-    if not errors and not warns and not notes:
-        print("书源字段完整，符合规范。")
+    _empty_arr = isinstance(data, list) and not data
+    if not errors and not warns and (not notes or _empty_arr):
+        # 空数组时 notes 只有刚加的那条"无可校验项", 不应据此说"字段完整符合规范"(会让空输入看起来验过)
+        if not _empty_arr:
+            print("书源字段完整，符合规范。")
     print("=" * 50)
 
     sys.exit(1 if (errors or (strict and warns)) else 0)

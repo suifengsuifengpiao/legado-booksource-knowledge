@@ -1598,13 +1598,13 @@
     },
     {
       "id": "good-empty-array-file",
-      "purpose": "P3-10: 合法但空的 JSON 数组 [] 是合法书源组(QA 2.6 记录在案的行为), 必须保持放行——修空输入口径时不能误伤它",
+      "purpose": "P3-10: 合法但空的 JSON 数组 [] 是合法书源组(QA 2.6 记录在案的行为), 必须保持放行——修空输入口径时不能误伤它（v1.16.1: 放行 exit=0 不变, 但新增无可校验项 NOTE, 不再印\"符合规范\"以免空输入全绿误导）",
       "file_content": "[]",
       "expect_exit_code": 0,
       "expect_error_count": 0,
       "expect_warn_count": 0,
       "expect_output_contains": [
-        "书源字段完整，符合规范。"
+        "无可校验项"
       ]
     },
     {
@@ -2392,6 +2392,146 @@
           "content": "//div[@id='c']"
         }
       }
+    },
+    {
+      "id": "bad-content-bare-iife",
+      "purpose": "content 整串是裸 IIFE(无<js>标记/非@js:): 真机当选择器规则求值→正文空 ContentEmptyException(爱看书吧第3/5版两次实证), 必须为 ERROR。本地两道校验器此前都静默放过, 这是假阳性根因之一",
+      "wrap": "array",
+      "expect_error_contains": [
+        "裸 JS",
+        "<js>"
+      ],
+      "source": {
+        "bookSourceName": "裸IIFE正文",
+        "bookSourceUrl": "https://example.com",
+        "bookSourceType": 0,
+        "header": "{\"User-Agent\":\"Mozilla/5.0\"}",
+        "searchUrl": "/search?q={{key}},{\"charset\":\"utf-8\"}",
+        "ruleSearch": {
+          "bookList": "//div",
+          "name": "//a/text()",
+          "bookUrl": "//a/@href"
+        },
+        "ruleBookInfo": {
+          "name": "//h1"
+        },
+        "ruleToc": {
+          "chapterList": "//ul/li",
+          "chapterName": "//a/text()",
+          "chapterUrl": "//a/@href"
+        },
+        "ruleContent": {
+          "content": "(function(){\nvar html=String(result);var out='';\nfor(var i=0;i<html.length;i++){out+=html.charAt(i);}\nreturn out;\n})()"
+        }
+      }
+    },
+    {
+      "id": "good-content-chained-js-clean",
+      "purpose": "content 链式形态(选择器+<js>净化): JS 输出喂给前面选择器的结果, 合法, 不得被裸JS检测误报",
+      "wrap": "array",
+      "expect_error_count": 0,
+      "forbid_contains": [
+        "裸 JS"
+      ],
+      "source": {
+        "bookSourceName": "链式js净化正文",
+        "bookSourceUrl": "https://example.com",
+        "bookSourceType": 0,
+        "header": "{\"User-Agent\":\"Mozilla/5.0\"}",
+        "searchUrl": "/search?q={{key}},{\"charset\":\"utf-8\"}",
+        "ruleSearch": {
+          "bookList": "//div",
+          "name": "//a/text()",
+          "bookUrl": "//a/@href"
+        },
+        "ruleBookInfo": {
+          "name": "//h1"
+        },
+        "ruleToc": {
+          "chapterList": "//ul/li",
+          "chapterName": "//a/text()",
+          "chapterUrl": "//a/@href"
+        },
+        "ruleContent": {
+          "content": "//div[@id='article']//p//text()<js>var r=String(result);var o=[];var ls=r.split(String.fromCharCode(10));for(var i=0;i<ls.length;i++){var L=ls[i].trim();if(!L)continue;o.push(L);}o.join(String.fromCharCode(10));</js>"
+        }
+      }
+    },
+    {
+      "id": "good-content-terminal-js-noerror",
+      "purpose": "content 带<js>标记的末段纯JS(技能既有合法形态): 本次只加严『无<js>标记的裸JS』, 这条不得报 ERROR(避免无实证就下结论误伤)",
+      "wrap": "array",
+      "expect_error_count": 0,
+      "forbid_contains": [
+        "裸 JS"
+      ],
+      "source": {
+        "bookSourceName": "末段js正文",
+        "bookSourceUrl": "https://example.com",
+        "bookSourceType": 0,
+        "header": "{\"User-Agent\":\"Mozilla/5.0\"}",
+        "searchUrl": "/search?q={{key}},{\"charset\":\"utf-8\"}",
+        "ruleSearch": {
+          "bookList": "//div",
+          "name": "//a/text()",
+          "bookUrl": "//a/@href"
+        },
+        "ruleBookInfo": {
+          "name": "//h1"
+        },
+        "ruleToc": {
+          "chapterList": "//ul/li",
+          "chapterName": "//a/text()",
+          "chapterUrl": "//a/@href"
+        },
+        "ruleContent": {
+          "content": "<js>(function(){var d=String(result);return d;})()</js>"
+        }
+      }
+    },
+    {
+      "id": "warn-content-js-topreturn",
+      "purpose": "ruleContent.content 的 <js> 顶层 return 与 intro 同口径: 真机 Rhino invalid return → 正文取空。content 此前遗漏在 PARSE_JS_FIELDS 之外, 必须补上(独立审查 M1)",
+      "wrap": "array",
+      "expect_error_count": 0,
+      "expect_warn_contains": [
+        "顶层 return"
+      ],
+      "source": {
+        "bookSourceName": "正文顶层return",
+        "bookSourceUrl": "https://example.com",
+        "bookSourceType": 0,
+        "header": "{\"User-Agent\":\"Mozilla/5.0\"}",
+        "searchUrl": "/search?q={{key}},{\"charset\":\"utf-8\"}",
+        "ruleSearch": {
+          "bookList": "//div",
+          "name": "//a/text()",
+          "bookUrl": "//a/@href"
+        },
+        "ruleBookInfo": {
+          "name": "//h1"
+        },
+        "ruleToc": {
+          "chapterList": "//ul/li",
+          "chapterName": "//a/text()",
+          "chapterUrl": "//a/@href"
+        },
+        "ruleContent": {
+          "content": "<js>return java.ajax(baseUrl);</js>"
+        }
+      }
+    },
+    {
+      "id": "note-empty-array-nothing-to-verify",
+      "purpose": "空数组[]应保持 exit=0(QA2.6约定), 但不得静默说『符合规范』——须 NOTE 点明无可校验项(独立审查 L1), 否则空输入全绿误导",
+      "file_content": "[]",
+      "expect_exit_code": 0,
+      "expect_error_count": 0,
+      "expect_warn_count": 0,
+      "expect_note_contains": [
+        "空",
+        "无可校验"
+      ]
     }
   ]
 }

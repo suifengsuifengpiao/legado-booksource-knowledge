@@ -3,7 +3,7 @@
 """
 请求层闸（第五道闸）· check_request_layer.py
 =============================================
-当前版本：v1.16.0
+当前版本：v1.16.1
 用途：在把书源交给宿主（Legado）之前，模拟宿主对 **URL / 请求参数** 的解析，
       抓出「解析层四道闸永远看不到」的错误。
 
@@ -572,6 +572,9 @@ def main():
     # 却没有一个分支读它 —— 传了等于没传，WARN 在严格模式下静默放行。
     strict = "--strict" in sys.argv[1:]
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    if "--help" in sys.argv[1:] or "-h" in sys.argv[1:]:
+        print("用法: python3 check_request_layer.py <书源.json> [--strict]")
+        sys.exit(0)  # 显式帮助请求应 exit=0, 否则自动化冒烟把"打印用法"误判为异常(rc=2)
     if not args:
         print("用法: python3 check_request_layer.py <书源.json> [--strict]")
         sys.exit(2)

@@ -762,6 +762,18 @@ def _jsoup_extract(res, last_seg):
     if ls == "all":
         # "all" 不删 script/style, 原样返回 outerHtml —— 需要脚本内容作载体的站点必须用它。
         return [str(el) for el in res if isinstance(el, Tag)]
+    # 末段若含「裸 JS」特征(function(/java./=>/var /return 等且无 <js> 标记), 说明规则被误写成
+    # 裸 JS 语句 —— 真机会当属性名/选择器求值取空(ContentEmptyException)。此前这里会把取不到属性
+    # 回退成整页文本, 伪造出貌似合理的 [OK] 命中(独立审查 S1b, 三道校验里误导性最强的一道)。
+    # 直接返回空, 让该字段判 MISS / 需真机, 不制造假绿。判据收紧到 JS 语句特征, 不误伤
+    # content/href/og:title 等合法属性名。
+    _bare_js = (("function(" in ls or "function (" in ls or "=>" in ls or "java." in ls
+                 or "var " in ls or "return " in ls or ".ajax(" in ls)
+                and "<js>" not in ls and "@js:" not in ls)
+    if _bare_js:
+        print("    [可疑] 末段含裸 JS 语句特征但不是合法取值指示符: 真机当属性名求值取空, "
+              "不回退取整页文本(请用 <js>...</js> 包起来并真机确认)")
+        return ["" for _ in res if isinstance(_, Tag)]
     # 其余当作属性名(attr); 元素无此属性时回退取文本, 避免误空
     out = []
     for el in res:

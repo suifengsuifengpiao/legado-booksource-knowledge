@@ -527,6 +527,35 @@ def extract_js_lib(src):
     return chunks, skipped
 
 
+def scan_bare_js_content(payload):
+    """扫 ruleContent.content 里的「裸 JS 语句串」(无 <js> 标记、非 @js: 开头)。
+    v1.16.1: 本执行器只执行带标签的 JS 片段, 裸 IIFE 对它是隐形的(设计边界, 不是 bug);
+    但爱看书吧第3/5版真机正文空、三道校验全绿的根源正是这层隐形。故在此补一条 NOTE,
+    与 validate_booksource.py 检查 #14 的 ERROR 呼应, 让第三道也不再沉默。
+    只加 NOTE 不改退出码 —— 拦截由 validate 的 ERROR 负责, 这里只提示。"""
+    hits = []
+    srcs = payload if isinstance(payload, list) else [payload]
+    for src in srcs:
+        if not isinstance(src, dict):
+            continue
+        rc = src.get("ruleContent")
+        if isinstance(rc, str):
+            try:
+                rc = json.loads(rc)
+            except Exception:
+                rc = None
+        cv = rc.get("content") if isinstance(rc, dict) else None
+        if not isinstance(cv, str) or "<js>" in cv or cv.lstrip().startswith("@js:"):
+            continue
+        t = cv.strip()
+        js_sig = (("function(" in t or "function (" in t or "=>" in t or "java." in t
+                   or "var " in t or "let " in t or "const " in t or "return " in t)
+                  and (";" in t or "}" in t))
+        if js_sig:
+            hits.append((src.get("bookSourceName", "src"), t[:30].replace("\n", " ")))
+    return hits
+
+
 def check_source_file(node, source_path, fixture_html, url, initial_cookie, verification_code="",
                       ajax_body=None, captcha_b64=None, search_key="剑来"):
     try:
@@ -537,6 +566,12 @@ def check_source_file(node, source_path, fixture_html, url, initial_cookie, veri
         # 与 main() 里「找不到书源文件」的 exit 2 语义一致(用法/输入错误)。
         print("[FAIL] 书源文件无法解析为 JSON: %s (%s)" % (source_path, e))
         sys.exit(2)
+    # v1.16.1: 裸JS正文对本执行器隐形, 但真机确定性取空(爱看书吧第3/5版)。补 NOTE 让其不再沉默,
+    # 与 validate_booksource.py 的 ERROR 呼应(拦截仍由 validate 负责, 这里不改退出码)。
+    for _nm, _sig in scan_bare_js_content(payload):
+        print("[NOTE] 书源「%s」的 ruleContent.content 是裸 JS 语句(以 `%s...` 开头, 无 <js> 标记): "
+              "本执行器不执行裸 JS, 但真机会当选择器求值→正文空(ContentEmptyException)。"
+              "validate_booksource.py 已对此报 ERROR, 请按其内容包裹 <js> 或改纯选择器" % (_nm, _sig))
     items = extract_js_from_source(payload)
     if not items:
         print("[NOTE] 该书源未检出 webJs / `js` / `<js>` / `@js:` 规则, 无 JS 层可执行")
