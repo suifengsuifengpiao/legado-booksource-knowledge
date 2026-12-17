@@ -3,6 +3,8 @@
 """
 开源阅读(Legado)3.0 书源解析命中本地验证工具。
 
+当前版本：v1.16.2
+
 用途:
     拿到真实页面 HTML 样本后, 在本地"对齐 3.25 真机引擎"地跑书源里的解析规则,
     报告每个区域/字段是否命中、命中数量与前几个样例, 把"推测版"变成"可验证版"。
@@ -11,8 +13,10 @@
     形如 .类@标签@属性, 是 3.25 真机默认引擎)用 BeautifulSoup 对齐 Jsoup 的 select;
     其中扩展属性选择器走内置真 Jsoup 通道(scripts/jsoup_eval/, jar + JsoupRuleEval)
     忠实复刻真机行为: ~= 是 Jsoup 正则匹配操作符, bs4 无法等价建模; 问号形态则并非操作符——
-    Jsoup 将 ? 解析进属性名, [attr?=val] 恒不命中, 真机同结果; 通道不可用时降级为「需真机验证」;
-    JSONPath 用 jsonpath_ng; JS(<js>)标注需真机, 不假通过。
+    Jsoup 将 ? 解析进属性名, [attr?=val] 恒不命中, 真机同结果; Jsoup 原生位置伪类
+    :eq()/:gt()/:lt() soupsieve 不支持但真机合法, 同样走真 Jsoup 通道; 通道不可用时降级为
+    「需真机验证」, 不再误报「JSOUP选择器非法」; JSONPath 用 jsonpath_ng; JS(<js>)标注需真机,
+    不假通过。
 
 用法:
     python3 test_parse.py <书源.json> \
@@ -426,6 +430,18 @@ def eval_rule_nodes(node, expr, relative=False):
 JSOUP_EXT = "__JSOUP_EXT_ATTR__"
 _LEGADO_EXT_ATTR = re.compile(r"\[[^\]]*(\~|\?)=\s*[^\]]*\]")
 
+# Jsoup 原生支持、但 bs4/soupsieve 不支持的位置伪类。
+# 8404 书源实证: `#info p:eq(0) a` / `#info p:eq(3) a` 在 jsoup-1.17.2(3.25 同款)
+# 可正确取到「甲」/「最新」, 而 soupsieve 会抛 unsupported pseudo-class。
+# 这类规则不是非法选择器, 必须走真 Jsoup 通道; 通道不可用时降级为 JSOUP_EXT(需真机验证)。
+_JSOUP_ONLY_SELECTOR = re.compile(r":(?:eq|gt|lt)\s*\(")
+
+
+def _needs_jsoup_engine(core):
+    """本地 soupsieve 无法等价建模、必须交给真 Jsoup 的规则。"""
+    return bool(_LEGADO_EXT_ATTR.search(core) or _JSOUP_ONLY_SELECTOR.search(core))
+
+
 # ---- 真机等价求值通道: 用打包的 org.jsoup 复刻 Legado JSOUP 引擎, 忠实求值 ~= 等规则 ----
 _JSOUP_JAR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "jsoup_eval", "jsoup-1.17.2.jar")
 _JSOUP_HELPER_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "jsoup_eval")
@@ -812,7 +828,7 @@ def eval_rule_nodes_jsoup(root, expr):
             try:
                 nodes = _jsoup_select_elements(root, core)
             except Exception as _e:
-                if _LEGADO_EXT_ATTR.search(core):
+                if _needs_jsoup_engine(core):
                     return None, JSOUP_EXT
                 return None, "JSOUP选择器非法:%s" % _e
             if nodes:
@@ -844,11 +860,11 @@ def eval_rule_jsoup(root, expr):
             try:
                 core, ops = split_regex(branch)
                 core2, _rev = _strip_rule_prefix(core)
-                # 扩展属性选择器(~= 正则匹配): bs4 无法等价建模, 走真 Jsoup 通道求值。
-                # 末段 html/all 同样必走真 Josup: 3.25 的 "html" 会先删 script/style 再取 outerHtml,
-                # bs4 实现难以逐字对齐, 而这类差异正是「本地全绿、真机正文空」的成因。
+                # 扩展属性选择器(~= 正则匹配)与 Jsoup 位置伪类(:eq/:gt/:lt): bs4 无法等价建模,
+                # 走真 Jsoup 通道求值。末段 html/all 同样必走真 Jsoup: 3.25 的 "html" 会先删
+                # script/style 再取 outerHtml, bs4 难以逐字对齐。
                 _last_seg = core2.split("@")[-1].strip() if "@" in core2 else ""
-                _need_jsoup = bool(_LEGADO_EXT_ATTR.search(core2)) or _last_seg in ("html", "all")
+                _need_jsoup = _needs_jsoup_engine(core2) or _last_seg in ("html", "all")
                 if _need_jsoup and _jsoup_engine_available():
                     jvals, jerr = _jsoup_real_eval(str(root), core2)
                     if jerr is None:
@@ -894,7 +910,7 @@ def eval_rule_jsoup(root, expr):
                 if branch_texts:
                     collected.extend(branch_texts)
             except Exception as _e:
-                if _LEGADO_EXT_ATTR.search(core2):
+                if _needs_jsoup_engine(core2):
                     err = JSOUP_EXT
                 else:
                     err = "JSOUP选择器非法:%s" % _e
@@ -998,8 +1014,8 @@ def report_list_hit(label, hits, total, samples, err):
             JS_NOTE_FIELDS.append("%s(:正则规则,需真机)" % label)
             return True
         if err == JSOUP_EXT:
-            print("    %-14s : [需真机验证] Legado 扩展属性选择器(~=)本地 bs4 无法建模, 需 App 实机确认(不代表失败)" % label)
-            JS_NOTE_FIELDS.append("%s(扩展属性选择器,需真机)" % label)
+            print("    %-14s : [需真机验证] Legado/Jsoup 专有选择器(~= 或 :eq/:gt/:lt)本地 bs4 无法建模, 需 App 实机确认(不代表失败)" % label)
+            JS_NOTE_FIELDS.append("%s(Jsoup专有选择器,需真机)" % label)
             return True
         if err == EMPTY_RULE:
             # 空规则=真机视为未配置, 中性跳过(不计失败); 以前当 ERR 报, 空白串字段假失败
@@ -1143,8 +1159,8 @@ def report_hit(label, res, err):
             JS_NOTE_FIELDS.append("%s(:正则规则,需真机)" % label)
             return True
         if err == JSOUP_EXT:
-            print("    %-14s : [需真机验证] Legado 扩展属性选择器(~=)本地 bs4 无法建模, 需 App 实机确认(不代表失败)" % label)
-            JS_NOTE_FIELDS.append("%s(扩展属性选择器,需真机)" % label)
+            print("    %-14s : [需真机验证] Legado/Jsoup 专有选择器(~= 或 :eq/:gt/:lt)本地 bs4 无法建模, 需 App 实机确认(不代表失败)" % label)
+            JS_NOTE_FIELDS.append("%s(Jsoup专有选择器,需真机)" % label)
             return True
         if err == EMPTY_RULE:
             # 空规则=真机视为未配置, 中性跳过(不计失败)
@@ -1580,7 +1596,9 @@ def jsoup_self_test(verbose=False):
             '<meta property="category" content="玄幻">'
             '<meta property="status" content="连载"></head><body>'
             '<div id="wrap" class="block"><ul>%s</ul></div>'
-            '<div class="info_chapters"><ul>%s</ul></div></body></html>' % (blocks, chaps))
+            '<div class="info_chapters"><ul>%s</ul></div>'
+            '<div id="eqprobe"><p><a>甲</a></p><p>x</p><p>y</p><p><a>最新</a></p></div>'
+            '</body></html>' % (blocks, chaps))
     root = BeautifulSoup(html, "html.parser")
     lines = []
     ok = True
@@ -1647,6 +1665,33 @@ def jsoup_self_test(verbose=False):
     ok = ok and ext_ok
     lines.append("[%s] %-36s %s" % ("PASS" if ext_ok else "FAIL", ext_desc,
                                     (sorted(v_ext) if e_ext is None else e_ext)))
+    # Jsoup 原生位置伪类 :eq(): soupsieve 不支持但真机合法, 必须不再误报非法。
+    # 正向逐值断言防「只把 ERR 改成 NOTE 但取不到值」的半修复。
+    v_eq0, e_eq0 = eval_rule_jsoup(root, "#eqprobe p:eq(0) a@text")
+    v_eq3, e_eq3 = eval_rule_jsoup(root, "#eqprobe p:eq(3) a@text")
+    if _jsoup_engine_available():
+        eq_ok = (e_eq0 is None and v_eq0 == ["甲"] and e_eq3 is None and v_eq3 == ["最新"])
+        eq_desc = "Jsoup :eq() 真机求值"
+    else:
+        # 无 Java/jar 时只要求不再把合法语法判 ERR; 降级需真机验证是诚实行为。
+        eq_ok = (e_eq0 == JSOUP_EXT and e_eq3 == JSOUP_EXT)
+        eq_desc = "Jsoup :eq() 降级需真机"
+    ok = ok and eq_ok
+    lines.append("[%s] %-36s %s" % ("PASS" if eq_ok else "FAIL", eq_desc,
+                                    ((v_eq0, v_eq3) if e_eq0 is None and e_eq3 is None
+                                     else (e_eq0, e_eq3))))
+    _eq_route = (_needs_jsoup_engine("#eqprobe p:eq(0) a@text")
+                 and _needs_jsoup_engine("#eqprobe p:gt(1) a@text")
+                 and _needs_jsoup_engine("#eqprobe p:lt(2) a@text")
+                 and not _needs_jsoup_engine("#eqprobe p@a@text"))
+    ok = ok and _eq_route
+    lines.append("[%s] %-36s" % ("PASS" if _eq_route else "FAIL", "Jsoup伪类路由识别(:eq/:gt/:lt)"))
+    # 容器层遇到 :eq() 时 soupsieve 仍会抛异常; 语义必须是 JSOUP_EXT, 不得再报非法。
+    _eqn_res, _eqn_err = eval_rule_nodes_jsoup(root, "#eqprobe p:eq(0) a")
+    _eq_nodes_ok = (_eqn_res in (None, []) and _eqn_err == JSOUP_EXT)
+    ok = ok and _eq_nodes_ok
+    lines.append("[%s] %-36s err=%s" % ("PASS" if _eq_nodes_ok else "FAIL",
+                                        "Jsoup :eq() 容器层不误报非法", _eqn_err))
     # || 并集 + 每分支独立 ## 清洗: 后分支的 ##$## 不得覆盖前分支结果(修复: collected 跨分支累积导致 ops 重应用)
     _cu = Counter(eval_rule_jsoup(root, '.block@ul@li@a@href##$##X || .info_chapters@ul@li@a@href##$##Y')[0])
     union_ok = (len(_cu) == 2 and _cu.get('X') == 1 and _cu.get('Y') == 1)

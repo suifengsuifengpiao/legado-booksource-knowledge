@@ -34,7 +34,7 @@ python3 scripts/check_environment.py --capability live-fetch --network
 | `network-access` | 外网 HTTPS | 无需安装，确认网络可达 | `python3 scripts/check_environment.py --network --capability live-fetch`，参照 https://docs.python.org/3/ 的匿名只读探测 | 真实抓取、防护逆向 |
 | `node-runtime` | Node.js 16+ | 系统包管理器或官网安装包 | `node --version` | webJs/js 层 JS 校验（`scripts/js_layer_check.py`，Rhino 钩子语法/运行校验，缺失时该脚本自动跳过、回归标 SKIP） |
 | `beautifulsoup4` | beautifulsoup4 | `pip3 install beautifulsoup4` | `python3 -c "import bs4"` | JSOUP `@` 链式规则命中验证（`scripts/test_parse.py` 的 JSOUP 引擎） |
-| `java-runtime` | Java 11+ | 系统包管理器或 https://www.java.com/ 安装包 | `java -version` | 真 Jsoup 通道（`scripts/jsoup_eval/`：`JsoupRuleEval.java` + `jsoup-1.17.2.jar`），校验 `~=` 属性选择器（正则匹配语义）；问号形态为幻影——`?` 被解析进属性名，恒不命中，走同通道得真机一致的恒空 |
+| `java-runtime` | Java 11+ | 系统包管理器或 https://www.java.com/ 安装包 | `java -version` | 真 Jsoup 通道（`scripts/jsoup_eval/`：`JsoupRuleEval.java` + `jsoup-1.17.2.jar`），校验 `~=` 属性选择器（正则匹配语义）与 `:eq()/:gt()/:lt()` 位置伪类（soupsieve 不支持但 Jsoup 合法）；问号形态为幻影——`?` 被解析进属性名，恒不命中，走同通道得真机一致的恒空 |
 | `jsonpath-ng` | jsonpath-ng | `pip3 install jsonpath-ng` | `python3 -c "import jsonpath_ng"` | JSONPath 规则（`$.xxx`）本地命中验证，缺失时相关规则误判 `[ERR]` |
 
 **检查器的能力边界（如实说明）**：`check_environment.py` 按 `skill-dependencies.json` 的清单逐项探测——

@@ -69,6 +69,7 @@
 > 2. **`##$##` 是整串替换（非正则锚点）**：`##$##值` 是把整段结果替换为字面量的 Legado 惯用法（如 `tocUrl` 的 `##$##desc.html`）。校验器已正确实现为整串替换，不会把 `$` 当正则结尾锚点而追加出 `xxxdesc.html` 之类的异常拼接。
 >    （`##` 切段机制的完整 jadx 反编译见 `references/evidence/AnalyzeRule-SourceRule.java`）
 > 3. **混合引擎（双向已支持）**：JSOUP 容器挂 XPath 子字段、XPath 容器挂 JSOUP 子字段真机都支持，本地也已**对称**支持两个方向（容器是 XPath/lxml 节点时逐节点转 bs4 再求 JSOUP，反之重建 lxml 子树求 XPath），不会误报 ERR。
+> 4. **Jsoup 位置伪类 `:eq()` / `:gt()` / `:lt()`**：这是 Jsoup 原生合法语法，但 bs4/soupsieve 会抛 `unsupported pseudo-class`。v1.16.2 起这些语法与 `~=` 一样走真 Jsoup 通道；通道可用时逐值求值（8404 书源实证 `#info p:eq(0) a` 取「甲」、`#info p:eq(3) a` 取「最新」），通道不可用时降级为 `[需真机验证]`，**不再误报「JSOUP选择器非法」**。
 
 ## 二、XPath（静态 HTML 主力）
 
