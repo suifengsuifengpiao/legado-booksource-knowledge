@@ -660,3 +660,22 @@ var sg = String(f(encodeURIComponent(key), t, ts));
 7. **发现页未配置**（`enabledExplore=false`）：`/api/rank` 404，榜单为登录用户个性化内容，匿名无公开接口——**发现页 404 就如实不配，别伪造入口**。
 
 **工具落点**：本形态书源的必跑项 = `validate_booksource.py`（字段/铁律/选项字段名）+ `js_layer_check.py --source`（Node 真跑全部 `<js>`，list-js 数组闸门直接拦坑①）+ `test_parse.py` 真 Jsoup 通道（坑②的排除法证据）。
+
+## 站点样本：JSON API + 多镜像/票据站（爱丽丝书屋 ®️/🌸 系）—— 侦察优先
+
+> 适用：SPA（Next.js/Vue）+ `/api/v1` 全链路 JSON，且带**多镜像域名探测**、**阅读票据 / `X-Reader-Token`**、客户端解密（如 rc4-drop256）的站。规则形态与「混合聚合站」同为 JSONPath + `<js>` 拼 URL，但多了「先取证镜像与票据」这一步——不先做，规则写到一半才发现打的是失效镜像。
+
+**侦察三步（写规则前必做，用 `probe_json_api.py` 一次取证）**：
+
+1. **多镜像探测**：把书源/网页里出现的所有候选域名（如 `xn--xxx.xyz`、`www.xxx.com`、`m.xxx.com`）全部喂给 `python3 scripts/probe_json_api.py <url1> <url2> ...`，看哪些真返回 200 + JSON。DNS 能解析 ≠ 接口可用；只给能用的镜像写规则。**镜像可能整体轮换**：今天活的域名下月失效，所以把域名集中写在一处（书源顶部常量 / `jsLib`），别散落到每条规则，便于整站替换。
+2. **票据/签名取证**：看 probe 输出的「疑似票据字段」和响应头（`x-reader-token`/`set-cookie`）。分清两类：① 服务端下发、可跨请求复用的票据 → 用 `enabledCookieJar:true` + header 带上；② 每次请求现算的签名 → 走 `SKILL.md`「站点侧 JS 签名」三级路线（L0 证伪 → L1 eval 官方 JS → L2 webView），别抽常量写死。
+3. **返回结构识别**：JSONPath 直接由 probe 打印的顶层字段写（`$.data.items` 等）；若正文是加密串（base64/hex 无意义长串），按 `pitfalls.md`「正文加密编码」用 `@js` 解码，解密算法从站点 JS 里抠。
+
+**规则落点**：与本节「混合聚合站」一致——全 JSONPath + `<js>` 拼绝对 URL；**URL 拼接一律写死固定域名或 `jsLib` 常量，绝不用 `baseUrl` 当站点根**（`baseUrl`=当前请求 URL，见 SKILL.md 铁律；爱丽丝修复期目录 `undefined/chapters` + `TocEmptyException` 即此坑）。
+
+**工具落点（本形态必跑）**：
+- `probe_json_api.py <镜像...>` 侦察镜像/票据/结构；
+- `validate_booksource.py`（含 baseUrl 当站点根的 WARN）；
+- `js_layer_check.py --source <源> --html <接口JSON夹具> --url <接口URL>`（Node 真跑全部 `@js:`/`<js>`；**必须喂 JSON 夹具**，否则子规则拿 HTML 夹具会假报 JSON 解析错——这不是书源 bug）；
+- `chain_verify.py <源>` 或加 `--fixtures DIR` 离线回放，串起搜索→详情→目录→正文并断言每跳 URL 干净（不混查询串/不含 undefined）；
+- 以上全绿**仍须真机五项调试**——签名/解密站本地只能验到「能离线验的部分」。

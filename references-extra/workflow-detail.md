@@ -295,5 +295,5 @@ Legado 导入书源用 **Gson 反序列化到实体类**。Gson 默认忽略未�
 - **抓到的正文是"乱码字符"（私有区编码）** → 站点用了**字体反爬**。用 `scripts/reverse_font.py` 解析字体：若字形名标准（uni4E00）可自动反推映射并生成 `replaceRegex`（`replaceRegex` 本 App 生效，须 `##` 开头）；否则标注需人工对照
 - **正文是一长串 base64 / hex 无意义串** → 正文被**加密编码**，用 `reverse_font.py` 检测并用 `@js` 解码后填回 `ruleContent`
 - **CF 挑战页 `verify` 标 SKIP** → 数据中心 IP 被 CF 标记，绕过失败；改用"发现"频道取书 + 标注"搜索需 App WebView 自取"
-- **目录 / 正文链接不对** → 检查相对路径是否需拼接 `bookSourceUrl` 或 `baseUrl`
+- **目录 / 正文链接不对** → 相对路径由宿主以当前请求 URL 自动补全，通常**不需要手动拼**。若确要在 JS 里拼绝对 URL：**`baseUrl` 是「当前请求 URL」不是站点根**——详情页上下文它是详情页 URL、搜索上下文它是搜索接口 URL，拿它拼 `baseUrl + '/book/xxx'` 会得到「详情页URL/book/xxx」这种错址。要拼站点根请用固定域名字符串（或 `bookSourceUrl` 的值，但 JS 内置变量里没有 `bookSourceUrl` 本体，须写死或从 `source.getKey()` 取）。详见 `SKILL.md`「🔴 baseUrl 不是站点根」铁律。
 - **详情页字段缺失** → 确认数据在详情页本身，还是需 `ruleBookUrl` 二次跳转请求

@@ -78,6 +78,10 @@ VALIDATOR = os.path.join(SCRIPTS_BASE, "validate_booksource.py")
 CASES = os.path.join(HERE, "validate_cases.json")
 SAMPLE = os.path.join(SKILL_DIR, "samples", "sample_booksource.json")
 JS_LAYER = os.path.join(SCRIPTS_BASE, "js_layer_check.py")
+CHAIN_VERIFY = os.path.join(SCRIPTS_BASE, "chain_verify.py")
+MAKE_REPORT = os.path.join(SCRIPTS_BASE, "make_debug_report.py")
+PROBE_JSON_API = os.path.join(SCRIPTS_BASE, "probe_json_api.py")
+BUMP_COMMENT = os.path.join(SCRIPTS_BASE, "bump_comment.py")
 SELF_AUDIT = os.path.join(SCRIPTS_BASE, "self_audit.py")
 TEST_PARSE = os.path.join(SCRIPTS_BASE, "test_parse.py")
 REALEQUIV = os.path.join(HERE, "jsoup_realdevice_equiv.py")
@@ -342,6 +346,55 @@ def main():
             total -= 1
         else:
             print("[FAIL] %-34s %s" % ("js_layer_check.py", (proc.stdout or proc.stderr).strip()[:120]))
+
+    # 附加: JSON API/JS拼URL 串联验证回归(需 Node; 缺失则跳过不计失败)
+    if os.path.isfile(CHAIN_VERIFY):
+        total += 1
+        proc = subprocess.run([sys.executable, CHAIN_VERIFY, "--self-test"],
+                              capture_output=True, text=True)
+        if proc.returncode == 0:
+            passed += 1
+            m = re.search(r"chain_verify 自检: (\d+)/(\d+) 通过", proc.stdout or "")
+            n = ("%s/%s" % (m.group(1), m.group(2))) if m else "全通过"
+            print("[PASS] %-34s 串联链回归 %s" % ("chain_verify.py", n))
+        elif proc.returncode == 2:
+            print("[SKIP] %-34s 未检测到 Node, 跳过串联链回归" % "chain_verify.py")
+            total -= 1
+        else:
+            print("[FAIL] %-34s %s" % ("chain_verify.py", (proc.stdout or proc.stderr).strip()[:120]))
+
+    # 附加: 调试报告生成器自检(纯标准库, 无外部依赖)
+    if os.path.isfile(MAKE_REPORT):
+        total += 1
+        proc = subprocess.run([sys.executable, MAKE_REPORT, "--self-test"],
+                              capture_output=True, text=True)
+        if proc.returncode == 0:
+            passed += 1
+            print("[PASS] %-34s 报告骨架回归" % "make_debug_report.py")
+        else:
+            print("[FAIL] %-34s %s" % ("make_debug_report.py", (proc.stdout or proc.stderr).strip()[:120]))
+
+    # 附加: JSON API 侦察探针自检(纯标准库)
+    if os.path.isfile(PROBE_JSON_API):
+        total += 1
+        proc = subprocess.run([sys.executable, PROBE_JSON_API, "--self-test"],
+                              capture_output=True, text=True)
+        if proc.returncode == 0:
+            passed += 1
+            print("[PASS] %-34s 探针回归" % "probe_json_api.py")
+        else:
+            print("[FAIL] %-34s %s" % ("probe_json_api.py", (proc.stdout or proc.stderr).strip()[:120]))
+
+    # 附加: 版本注释工具自检(纯标准库)
+    if os.path.isfile(BUMP_COMMENT):
+        total += 1
+        proc = subprocess.run([sys.executable, BUMP_COMMENT, "--self-test"],
+                              capture_output=True, text=True)
+        if proc.returncode == 0:
+            passed += 1
+            print("[PASS] %-34s 版本注释回归" % "bump_comment.py")
+        else:
+            print("[FAIL] %-34s %s" % ("bump_comment.py", (proc.stdout or proc.stderr).strip()[:120]))
 
     # 附加: 技能自身一致性自检(悬空引用 / CLI 参数 / 写死计数·版本 / 证据文件随包)
     # 为什么放在这里: 这两类缺陷每轮改动都会新产生(补一个洞就开出新接口), 而"接口接没接上"

@@ -631,6 +631,17 @@ def check_rule_pitfalls(src, label, errors, warns, notes):
                 "纯算式即过; 未证伪前不要轻信'无解'(1.13.15 之前曾因此误判 Legado 不可能)。"
                 % label)
 
+    # 8b) 修复版本注释(v1.16.0, 用户偏好): comment 声称"修复"但无版本序号 → WARN。
+    #     项目约定每次修复把「第几版」写进 bookSourceComment, 便于回溯改了什么/与上一版差异。
+    #     只 WARN 不 ERROR, 且仅在 comment 明确出现"修复"字样时触发(新书源/无修复声明的不打扰)。
+    _cmt_all = " ".join(str(src.get(k, "")) for k in ("comment", "bookSourceComment"))
+    if re.search(r"修复|修订|改版", _cmt_all) and not re.search(
+            r"修复第\s*\d+\s*版|第\s*\d+\s*版修复|v\s*\d+\s*修复|修复v\s*\d+|【修复第\s*\d+\s*版】", _cmt_all, re.I):
+        warns.append(
+            "[%s] comment 声明了『修复』但未见修复版本序号: 按项目偏好每次修复应把『第几版』写进 "
+            "bookSourceComment(如『【修复第 4 版】』), 便于回溯本版改了什么。可用 scripts/bump_comment.py "
+            "自动标注/递增(--set 4 指定版号); 若本次不是修复交付可忽略本条" % label)
+
     # 9) 解析规则 <js> 管道的"顶层 return"在 App Rhino 上下文会 invalid return(真机实证)
     #    sk.3qdus.com 的 ruleBookInfo.intro 用 <js> 写 'return ...' → 真机报 invalid return → 该字段解析失败/取空。
     #    App 解析规则不在函数体内执行 <js>, 顶层 return 非法。node --check 抓不到(脚本模式顶层 return 合法),
@@ -773,6 +784,44 @@ def check_rule_pitfalls(src, label, errors, warns, notes):
                     "共享; 注意真机每个 <js> 独立作用域, helper 定义在 bookList 的 <js> 里对子规则"
                     "不可见, dex 实证); 若确知所用 App 版本会解析字符串元素可忽略本条"
                     % (label, grp, list_key, "/".join(pure_sel)))
+
+    # 13) baseUrl 不是站点根(v1.16.0): baseUrl=当前请求 URL(Detail/Search/Chapter 各不同),
+    #     把它当站点根拼绝对 URL —— baseUrl + '/chapters' / baseUrl+"/api/book/"+id —— 会拼出
+    #     「详情页URL/chapters」错址(爱丽丝书屋修复期目录 undefined/chapters + TocEmptyException 实证)。
+    #     仅 WARN: 静态无法 100% 断定作者意图(极少数站当前 URL 恰是站点根时拼对); 拼查询串
+    #     (baseUrl.replace(/page=\d+/,...)) 是合法翻页, 必须放过 —— 只认 baseUrl 紧跟 `+ '/..'` 形态。
+    _BASEURL_ROOT_JOIN = re.compile(r"baseUrl\s*\+\s*['\"]/")
+    def _scan_baseurl_join(v, where):
+        if not isinstance(v, str):
+            return
+        codes = [m.group(1) for m in re.finditer(r"<js>(.*?)</js>", v, re.S)]
+        if v.lstrip().startswith("@js:"):
+            codes.append(v.lstrip()[4:])
+        for code in codes:
+            if _BASEURL_ROOT_JOIN.search(code):
+                warns.append(
+                    "[%s] %s 的 JS 里出现 baseUrl + '/...'：baseUrl 是「当前请求 URL」不是站点根"
+                    "(详情页上下文=详情页URL, 搜索上下文=搜索接口URL)，这样拼会得到『当前URL/path』"
+                    "错址(爱丽丝书屋真实踩坑: 目录 undefined/chapters + TocEmptyException)。要拼站点根"
+                    "请写死固定域名；相对路径由宿主自动补全无需手拼(相对路径+当前URL)。若确知该上下文"
+                    "的 baseUrl 就是站点根可忽略本条" % (label, where))
+                return  # 同一字段只报一次
+
+    for key in ("searchUrl", "exploreUrl"):
+        raw = src.get(key, "")
+        for s in (raw if isinstance(raw, list) else [raw]):
+            _scan_baseurl_join(s, key)
+    for grp, region in _list_js_regions():
+        for k, v in region.items():
+            _scan_baseurl_join(v, "%s.%s" % (grp, k))
+    bi = _parse_rule_region(src.get("ruleBookInfo"))
+    if isinstance(bi, dict):
+        for k, v in bi.items():
+            _scan_baseurl_join(v, "ruleBookInfo.%s" % k)
+    rc = _parse_rule_region(src.get("ruleContent"))
+    if isinstance(rc, dict):
+        for k, v in rc.items():
+            _scan_baseurl_join(v, "ruleContent.%s" % k)
 
 
 # Legado 3.25 反编译版 AnalyzeUrl 的 UrlOption 字段（实证）。

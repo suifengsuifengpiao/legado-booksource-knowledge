@@ -2268,6 +2268,130 @@
           "content": "//div[@id='content']##广告"
         }
       }
+    },
+    {
+      "id": "warn-baseurl-root-join",
+      "purpose": "baseUrl 不是站点根: JS 里 baseUrl + '/path' 拼绝对 URL 会拼成「详情页URL/path」错址(爱丽丝书屋真实踩坑)",
+      "wrap": "array",
+      "expect_error_count": 0,
+      "expect_warn_contains": [
+        "不是站点根"
+      ],
+      "source": {
+        "bookSourceName": "baseUrl误用",
+        "bookSourceUrl": "https://example.com",
+        "bookSourceType": 0,
+        "header": "{\"User-Agent\": \"Mozilla/5.0\"}",
+        "searchUrl": "/search?q={{key}}",
+        "ruleSearch": {
+          "bookList": "//div[@class='book']",
+          "name": "//a/text()",
+          "bookUrl": "//a/@href"
+        },
+        "ruleBookInfo": {
+          "name": "//h1/text()",
+          "tocUrl": "@js:baseUrl+'/chapters'"
+        },
+        "ruleToc": {
+          "chapterList": "//ul/li",
+          "chapterName": "//a/text()",
+          "chapterUrl": "//a/@href"
+        }
+      },
+      "forbid_contains": []
+    },
+    {
+      "id": "good-baseurl-query-join",
+      "purpose": "baseUrl 拼查询串(翻页)是合法用法, 不得误报",
+      "wrap": "array",
+      "expect_error_count": 0,
+      "forbid_contains": [
+        "不是站点根"
+      ],
+      "source": {
+        "bookSourceName": "baseUrl翻页合法",
+        "bookSourceUrl": "https://example.com",
+        "bookSourceType": 0,
+        "header": "{\"User-Agent\": \"Mozilla/5.0\"}",
+        "searchUrl": "/search?q={{key}}",
+        "ruleSearch": {
+          "bookList": "//div[@class='book']",
+          "name": "//a/text()",
+          "bookUrl": "//a/@href"
+        },
+        "ruleToc": {
+          "chapterList": "//ul/li",
+          "chapterName": "//a/text()",
+          "chapterUrl": "//a/@href",
+          "nextTocUrl": "@js:baseUrl.replace(/page=\\d+/,'page='+(page+1))"
+        }
+      }
+    },
+    {
+      "id": "warn-fix-comment-no-version",
+      "purpose": "修复交付的 comment 含'修复'但无版本序号 → WARN 提示用 bump_comment.py 标注(用户偏好)",
+      "wrap": "array",
+      "expect_error_count": 0,
+      "expect_warn_contains": [
+        "修复版本"
+      ],
+      "source": {
+        "bookSourceName": "修复未标版本",
+        "bookSourceUrl": "https://example.com",
+        "bookSourceType": 0,
+        "header": "{\"User-Agent\":\"Mozilla/5.0\"}",
+        "searchUrl": "/search?q={{key}}",
+        "bookSourceComment": "本次修复了目录分页失效问题",
+        "ruleSearch": {
+          "bookList": "//div",
+          "name": "//a/text()",
+          "bookUrl": "//a/@href"
+        },
+        "ruleBookInfo": {
+          "name": "//h1"
+        },
+        "ruleToc": {
+          "chapterList": "//li",
+          "chapterName": "//a/text()",
+          "chapterUrl": "//a/@href"
+        },
+        "ruleContent": {
+          "content": "//div[@id='c']"
+        }
+      }
+    },
+    {
+      "id": "good-fix-comment-with-version",
+      "purpose": "comment 含版本标记 → 不得报版本 WARN",
+      "wrap": "array",
+      "expect_error_count": 0,
+      "forbid_contains": [
+        "修复版本"
+      ],
+      "source": {
+        "bookSourceName": "修复已标版本",
+        "bookSourceUrl": "https://example.com",
+        "bookSourceType": 0,
+        "header": "{\"User-Agent\":\"Mozilla/5.0\"}",
+        "searchUrl": "/search?q={{key}}",
+        "bookSourceComment": "【修复第 4 版】 本次修复了目录分页失效问题",
+        "ruleSearch": {
+          "bookList": "//div",
+          "name": "//a/text()",
+          "bookUrl": "//a/@href"
+        },
+        "ruleBookInfo": {
+          "name": "//h1"
+        },
+        "ruleToc": {
+          "chapterList": "//li",
+          "chapterName": "//a/text()",
+          "chapterUrl": "//a/@href"
+        },
+        "ruleContent": {
+          "content": "//div[@id='c']"
+        }
+      }
     }
   ]
 }

@@ -148,20 +148,22 @@ function main() {
   //      (从宽点: prelude 在带完整绑件的 ctx 里执行, 真机 shareScope 是裸作用域, jsLib
   //      顶层引用 java/cookie 等绑定在真机反而会失败——harness 不建模这一层。)
   const ctx = { document, location, cookie, java, source, result, console };
-  // v1.15.24：顶层 loginCheckJs 真机绑定 result/cookie/baseUrl/java（见 extract_js_from_source
-  // 对 loginCheckJs 的注释）。此前 harness 未注入 baseUrl，对合法的 loginCheckJs 片段报
-  // "baseUrl is not defined"（假红）。仅该作用域注入，值取本次请求 URL；其它作用域不注入，
-  // 以免把「子规则误用 baseUrl」也放绿（反向标本仍须如实报错）。
-  if (cfg.kind === 'loginCheckJs' || cfg.kind === 'url-rule') {
-    ctx.baseUrl = String(cfg.url || '');
-  }
-  // v1.15.26: @js: URL 规则(AnalyzeUrl.evalJS)的绑定。3.25 dex 实证变量名列表
-  // java/cache/source/book/result/key/page/baseUrl/...(会话全记忆 03-2026-10-06.md:1288),
-  // baseUrl 在 nextContentUrl/nextTocUrl JS 上下文确实绑定(04-2026-10-07.md:478,
-  // apk-3.25-verified-facts line 38)。v1.15.24 只给 loginCheckJs 注入 baseUrl, 是为挡住
-  // 「子规则误用 baseUrl」; 这里按 kind 细化而非全局放开 —— pipe/子规则一律仍不注入,
-  // 那条反向标本继续有效。page 值从本次请求 URL 的 page=N 解析, 缺省 1(有来源的桩,
-  // 不是读死配置); 仅建模绑定存在, 不建模真机页码, 属离线近似(见文件头边界声明)。
+  // v1.16.0 修正：APK 反编译实证（apk-method-inventory.md「执行链」节）显示
+  // `AnalyzeRule.evalJS` 与 `AnalyzeUrl.evalJS` 逐指令同构，两者新建的 ScriptBindings 都
+  // 统一 set 了 java/cookie/cache/source/book/result/baseUrl/chapter/title/src/nextChapterUrl。
+  // 即 baseUrl/src 在**所有** <js>/@js: 作用域（pipe 子规则 / webJs / loginCheckJs / url-rule）
+  // 都是合法内置变量。v1.15.24 曾按 kind 只给 loginCheckJs/url-rule 注入 baseUrl、完全不注入
+  // src，把合法书源误判成 "src/baseUrl is not defined"（爱丽丝完整源 8 处假红），其配套的
+  // 「非 url-rule 作用域误用 baseUrl」反例建立在被推翻的前提上，已改造为真正的未绑定变量反例。
+  // 这里全局注入二者；未知的自定义变量仍不注入，第 19/20 条反例继续如实报 "is not defined"。
+  // src 的真机值 = scriptBindings.set("src", this.content) 当前源码，对应 harness 的 fixtureHtml。
+  ctx.baseUrl = String(cfg.url || '');
+  ctx.src = (cfg.fixtureHtml != null ? cfg.fixtureHtml : '');
+  // v1.16.0: baseUrl/src 已在上文按 APK 证据全局注入(所有 <js> 作用域都有), 不再按 kind 限制。
+  // 这里仅为 @js: URL 规则(AnalyzeUrl.evalJS)补 page 绑定: 3.25 dex 变量名列表含 page
+  // (会话全记忆 03-2026-10-06.md:1288)。page 值从本次请求 URL 的 page=N 解析, 缺省 1
+  // (有来源的桩, 不是读死配置); 仅建模绑定存在, 不建模真机页码, 属离线近似(见文件头边界声明)。
+  // 「未知自定义变量仍报错」的反例(v1.16.0 第 19/20 条)靠不注入任意标识符保证, 与 baseUrl 全局注入无关。
   if (cfg.kind === 'url-rule') {
     var _pm = /[?&]page=(\d+)/.exec(String(cfg.url || ''));
     ctx.page = _pm ? Number(_pm[1]) : 1;
@@ -854,21 +856,36 @@ def self_test(node):
          lambda r: (not r.get("ok")) and "is not defined" in (r.get("error") or ""),
          "未知变量应 RuntimeError, 不得被宿主桩放绿",
          "", "url-rule", "", True),
-        # 20) 反向标本: v1.15.24「仅 loginCheckJs 注入 baseUrl」的约束不能被本次扩展
-        #     破坏 —— 非 url-rule 作用域(webJs/pipe/子规则)误用 baseUrl 仍须报错。
-        ("非 url-rule 作用域误用 baseUrl(反例)",
-         "(function(){return ''+baseUrl;})()",
+        # 20) 反向标本(v1.16.0 改造): 旧标本断言「非 url-rule 作用域误用 baseUrl 须报错」,
+        #     但 apk-method-inventory.md 执行链实证 baseUrl/src 在所有 evalJS 作用域全量绑定,
+        #     旧标本的前提被推翻(并把合法书源判成假红) → 改为真正未绑定的自定义变量,
+        #     确保"全局注入内置变量"没有被做成"无脑放绿任何标识符"。与第 19 条不同作用域。
+        ("pipe 作用域误用未绑定变量(反例,v1.16.0)",
+         "(function(){return ''+notABuiltinVariable_zzz;})()",
          "<html></html>", "https://x.com/a?page=3", None,
          lambda r: (not r.get("ok")) and "is not defined" in (r.get("error") or ""),
-         "webJs/pipe 作用域不应外溢注入 baseUrl(v1.15.24 反向标本继续有效)",
-         "", "", "", False),
+         "内置变量全局注入后, 自定义未绑定变量仍须如实报 is not defined(不放绿)",
+         "", "pipe", "", False),
+        # 21) 内置变量 src/baseUrl 全局绑定(正例标本, v1.16.0 修复假阳性): APK 反编译
+        #     apk-method-inventory.md「执行链」节坐实 `AnalyzeRule.evalJS` 与 `AnalyzeUrl.evalJS`
+        #     逐指令同构, ScriptBindings 统一 set src/baseUrl 等全部变量 —— pipe/子规则作用域
+        #     同样绑定。此前 harness 只给 loginCheckJs/url-rule 注入 baseUrl、完全不注入 src,
+        #     把合法书源(爱丽丝完整源 8 处 @js:/<js>)误判成 "src/baseUrl is not defined" 假红。
+        #     本标本钉死: pipe 作用域用 src+baseUrl 必须 PASS。与第 19 条未知变量反例配对,
+        #     防"补内置变量"被做成"无脑全局注入放绿"。
+        ("pipe 子规则用内置 src/baseUrl(正例,v1.16.0)",
+         "(function(){var s=''+src,u=''+baseUrl;return (s.indexOf('bookbox')>=0)?u:'NO';})()",
+         normal_html, "https://x.com/novel/1", None,
+         lambda r: r.get("ok") and _ret(r) == "https://x.com/novel/1",
+         "pipe 作用域 src=当前源码/baseUrl=当前url 应已绑定且可用(APK ScriptBindings 全量)",
+         "", "pipe", "", False),
     ]
     passed = total = 0
     pos_pass = pos_total = neg_pass = neg_total = 0
     NEG_NAMES = {"语法错误 webJs", "运行时异常 webJs", "loginCheckJs 取码 java.get单参(旧bug)",
                  "mowan v1 列表拼接字符串(旧bug)",
                  "mowan v4 完整形态·子规则引用 IIFE _p(旧bug)",
-                 "@js: 误用未绑定变量(反例)", "非 url-rule 作用域误用 baseUrl(反例)"}
+                 "@js: 误用未绑定变量(反例)", "pipe 作用域误用未绑定变量(反例,v1.16.0)"}
     for item in cases:
         name, code, html, url, cookie, pred, desc = item[:7]
         vcode = item[7] if len(item) > 7 else ""
