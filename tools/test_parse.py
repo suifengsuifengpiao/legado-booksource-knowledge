@@ -3,7 +3,7 @@
 """
 开源阅读(Legado)3.0 书源解析命中本地验证工具。
 
-当前版本：v1.16.2
+当前版本：v1.16.3
 
 用途:
     拿到真实页面 HTML 样本后, 在本地"对齐 3.25 真机引擎"地跑书源里的解析规则,
@@ -659,8 +659,23 @@ def _jsoup_single(bs, before):
     return bs.select(_quote_attr(before))  # default: 整段当 CSS(给属性值补引号以对齐 Jsoup)
 
 
+def _trim_legado_leading_at(core):
+    """对齐 RuleAnalyzer.trim(): 剥离规则最前置的赘余 '@'。
+
+    3.25 AnalyzeByJSoup.kt 在 splitRule("@") 前先调 trim()，源码注释写明
+    「修剪当前规则之前的'@'或者空白符」。因此 @text / @href 与 text / href 等价。
+    只剥一个开头 '@'，且不动 @CSS: / @@ / @Json: 这些有独立语义的前缀。
+    """
+    if not core.startswith("@") or core.startswith("@@"):
+        return core
+    for prefix in ("@CSS:", "@JSON:"):
+        if core[:len(prefix)].upper() == prefix:
+            return core
+    return core[1:].lstrip()
+
+
 def _strip_rule_prefix(rule):
-    """剥离 JSOUP 规则前缀(@CSS: / @@) 与列表倒置标记(-), 返回 (core, reversed_flag)。"""
+    """剥离 JSOUP 规则前缀(@CSS: / @@)、列表倒置标记(-)与前置赘余 @；返回 (core, reversed_flag)。"""
     core = rule.strip()
     rev = core.startswith("-")
     core = core.lstrip("-")
@@ -668,6 +683,7 @@ def _strip_rule_prefix(rule):
         core = core[5:]
     elif core.startswith("@@"):
         core = core[2:]
+    core = _trim_legado_leading_at(core)
     return core, rev
 
 
@@ -1629,6 +1645,18 @@ def jsoup_self_test(verbose=False):
     sub_ok = (e is None) and h == 50 and t == 50
     ok = ok and sub_ok
     lines.append("[%s] %-36s 50/50" % ("PASS" if sub_ok else "FAIL", "子字段相对 a@href"))
+    # 3.25 RuleAnalyzer.trim() 前置赘余 @: 8382「爱书网」用 @text/@href 作列表子字段,
+    # 旧版本地模型把开头 @ 当空选择器, 0/50 误报 MISS。这里钉住「@a@text == a@text」。
+    h_at, t_at, _, e_at = _eval_sub_field_jsoup(nodes, "@a@text")
+    at_ok = (e_at is None) and h_at == 50 and t_at == 50
+    ok = ok and at_ok
+    lines.append("[%s] %-36s %d/%d" % ("PASS" if at_ok else "FAIL", "前置@子字段 @a@text",
+                                       h_at, t_at))
+    h_ath, t_ath, _, e_ath = _eval_sub_field_jsoup(nodes, "@a@href")
+    ath_ok = (e_ath is None) and h_ath == 50 and t_ath == 50
+    ok = ok and ath_ok
+    lines.append("[%s] %-36s %d/%d" % ("PASS" if ath_ok else "FAIL", "前置@子字段 @a@href",
+                                       h_ath, t_ath))
     # --- 扩展引擎特性(此前自检未覆盖, 防止改坏不报警) ---
     check(".block@ul@li@a@href && .block@ul@nonexist@a@href", "vals", 50, "&& 备选链: 首段命中优先")
     check(".block@ul@li@a@href || .info_chapters@ul@li@a@href", "vals", 70, "|| 并集")
@@ -1639,6 +1667,9 @@ def jsoup_self_test(verbose=False):
     check(".block@ul@li@a@all", "vals", 1, "all 指示符(outerHtml 不删script)")
     check("class.block@ul@li", "nodes", 50, "class. 前缀")
     check("tag.a@href", "vals", 70, "tag. 前缀")
+    # 前置@ trim 不得误伤有独立语义的 @@ / @CSS: 前缀。
+    check("@@.block@ul@li@a@href", "vals", 50, "@@前缀不被前置@trim误伤")
+    check("@CSS:.block ul li a@href", "vals", 50, "@CSS:前缀不被前置@trim误伤")
     check("id.wrap", "nodes", 1, "id. 前缀")
     check("text.书@href", "vals", 50, "text. 前缀")
     # ## 正则清洗

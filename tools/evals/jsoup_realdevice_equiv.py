@@ -89,6 +89,10 @@ CASES = [
     ("scriptc",  '#txt@all',                     "all保留script(正文载体)", "vals", ["<div id=\"txt\">\n <p><b>提示</b></p>\n <script>document.writeln(obf.mg('PHA+5q2j5paH44CCPC9wPg=='))</script>\n</div>"]),
     ("search",   '.block@ul@li@a@text',          "搜索书名(JSOUP式)", "vals", ["书名一", "书名二", "书名三"]),
     ("search",   '.block@ul@li@a@href',          "搜索bookUrl(JSOUP式)", "vals", ["/b/1.html", "/b/2.html", "/b/3.html"]),
+    # 3.25 RuleAnalyzer.trim() 前置赘余 @: 8382「爱书网」目录子字段 @text/@href 真机合法,
+    # golden 必须与无 @ 写法逐值一致(旧版本地返回空 -> 假 MISS)。
+    ("search",   '@a@text',                      "前置@子字段@a@text(真机trim)", "vals", ["书名一", "书名二", "书名三"]),
+    ("search",   '@a@href',                      "前置@子字段@a@href(真机trim)", "vals", ["/b/1.html", "/b/2.html", "/b/3.html"]),
     ("search",   '.block@ul@li@span@text',       "搜索作者(JSOUP式)", "vals", ["作者甲", "作者乙", "作者丙"]),
 ]
 
